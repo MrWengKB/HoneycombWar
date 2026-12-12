@@ -67,9 +67,14 @@ jobs:
               rm -rf aab && mkdir aab && unzip -oq HoneycombWar.aab 'base/dex/*' -d aab
               rm -f aab-dex.zip && zip -qj aab-dex.zip aab/base/dex/*.dex && f=aab-dex.zip
             fi
-            "$AA" dex packages --defined-only "$f" | grep "io\.github\.mrwengkb" > methods.txt || true
-            for m in support checkUpdates signIn canCheckUpdates canSignIn setLang version; do
-              grep -qE " $m\(" methods.txt || { echo "$f: bridge method $m() missing or renamed"; exit 1; }
+            "$AA" dex packages --defined-only "$f" | grep "^M " > methods.txt
+            # The bridge class may be renamed; it is the class that has canSignIn()
+            cls=$(grep -E " boolean canSignIn\(\)$" methods.txt | awk '{print $(NF-2)}' | head -1)
+            echo "$f: bridge class is ${cls:-not found}"
+            [ -n "$cls" ] || { grep -i mrwengkb methods.txt | head -20; exit 1; }
+            for m in "void support()" "void checkUpdates()" "void signIn()" "boolean canCheckUpdates()" \
+                     "boolean canSignIn()" "void setLang(java.lang.String)" "java.lang.String version()"; do
+              grep -qF "$cls $m" methods.txt || { echo "$f: bridge method $m missing or renamed"; grep -F "$cls " methods.txt; exit 1; }
             done
             echo "$f: all bridge methods kept"
           done
