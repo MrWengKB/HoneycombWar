@@ -35,12 +35,44 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug bundleRelease --no-daemon --stacktrace
+          # Both are release builds, shrunk and obfuscated by R8 (see app/proguard-rules.pro)
+          ./gradlew assembleDirectRelease bundlePlayRelease --no-daemon --stacktrace
+
+      - name: Check AndroidX versions that Play Console flags
+        working-directory: android
+        run: |
+          ./gradlew :app:dependencies --configuration playReleaseRuntimeClasspath --no-daemon -q > deps.txt
+          # Resolved version of each: "g:a:1.1.0 -> 1.8.6" means 1.8.6
+          for lib in fragment:fragment:1.2.1 activity:activity:1.8.0; do
+            name=${lib%:*}; min=${lib##*:}
+            got=$(grep -oE "androidx\.$name:[0-9][^ ]*( -> [0-9][^ ]*)?" deps.txt | sed -E 's/.* -> //; s/.*://' | sort -uV | head -1)
+            echo "androidx.$name lowest resolved: ${got:-none} (needs $min+)"
+            if [ -n "$got" ] && [ "$(printf '%s\n%s\n' "$min" "$got" | sort -V | head -1)" != "$min" ]; then exit 1; fi
+          done
 
       - name: Rename APK and AAB
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk HoneycombWar.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab HoneycombWar.aab
+          cp android/app/build/outputs/apk/direct/release/app-direct-release.apk HoneycombWar.apk
+          cp android/app/build/outputs/bundle/playRelease/app-play-release.aab HoneycombWar.aab
+          # R8 mapping files, to deobfuscate crash stack traces (the AAB also carries its own for Play Console)
+          mkdir -p mapping
+          cp android/app/build/outputs/mapping/directRelease/mapping.txt mapping/direct-mapping.txt
+          cp android/app/build/outputs/mapping/playRelease/mapping.txt mapping/play-mapping.txt
+
+      - name: Check that R8 kept the window.HWApp bridge methods
+        run: |
+          AA=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | head -1)/apkanalyzer
+          for f in HoneycombWar.apk HoneycombWar.aab; do
+            if [ "$f" = HoneycombWar.aab ]; then
+              rm -rf aab && mkdir aab && unzip -oq HoneycombWar.aab 'base/dex/*' -d aab
+              rm -f aab-dex.zip && zip -qj aab-dex.zip aab/base/dex/*.dex && f=aab-dex.zip
+            fi
+            "$AA" dex packages --defined-only "$f" | grep "io\.github\.mrwengkb" > methods.txt || true
+            for m in support checkUpdates signIn canCheckUpdates canSignIn setLang version; do
+              grep -qE " $m\(" methods.txt || { echo "$f: bridge method $m() missing or renamed"; exit 1; }
+            done
+            echo "$f: all bridge methods kept"
+          done
 
       - name: Save as build artifact
         uses: actions/upload-artifact@v4
@@ -50,7 +82,15 @@ jobs:
             HoneycombWar.apk
             HoneycombWar.aab
 
+      - name: Save R8 mapping files
+        uses: actions/upload-artifact@v4
+        with:
+          name: HoneycombWar-mapping-build-${{ github.run_number }}
+          path: mapping/
+          retention-days: 90
+
       - name: Publish to Releases (download straight to a phone)
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

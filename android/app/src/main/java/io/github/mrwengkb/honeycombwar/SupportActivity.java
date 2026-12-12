@@ -1,6 +1,6 @@
 package io.github.mrwengkb.honeycombwar;
 
-import android.app.Activity;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.LinearLayout;
@@ -8,6 +8,9 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
 
 import com.google.android.gms.ads.AdError;
@@ -24,13 +27,17 @@ import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
  * The game opens this screen from its "Support the author" button (HWApp.support()).
  * It loads one rewarded ad, shows it, and closes, which returns to the app.
  */
-public class SupportActivity extends Activity {
+public class SupportActivity extends ComponentActivity {
     private boolean rewarded = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        EdgeToEdge.enable(this, SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT));
         super.onCreate(savedInstanceState);
-        setContentView(loadingView());
+        LinearLayout view = loadingView();
+        setContentView(view);
+        MainActivity.keepClearOfSystemBars(view);
 
         MobileAds.setRequestConfiguration(new RequestConfiguration.Builder()
                 .setMaxAdContentRating(RequestConfiguration.MAX_AD_CONTENT_RATING_G)

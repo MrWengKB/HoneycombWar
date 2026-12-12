@@ -50,16 +50,30 @@ android {
         buildConfig = true
     }
 
-    buildTypes {
-        // The APK on GitHub Releases: checks GitHub for new versions itself
-        getByName("debug") {
+    // Two flavors, same app id and signing key:
+    //   direct: the APK on GitHub Releases, which checks GitHub for new versions itself
+    //   play:   the AAB for Google Play, which handles updates, so the app's own update check is off
+    flavorDimensions += "store"
+    productFlavors {
+        create("direct") {
+            dimension = "store"
             buildConfigField("boolean", "PLAY_STORE", "false")
         }
-        // The AAB for Google Play: Play handles updates, so the app's own update check is off
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY_STORE", "true")
+        }
+    }
+
+    buildTypes {
+        // Both shipped builds (directRelease APK, playRelease AAB) are shrunk and obfuscated by R8.
+        // The mapping file is at build/outputs/mapping/<variant>/mapping.txt and is also packed into
+        // the AAB, so Play Console deobfuscates crash reports by itself.
         getByName("release") {
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
-            buildConfigField("boolean", "PLAY_STORE", "true")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -82,6 +96,11 @@ android {
 tasks.named("preBuild") { dependsOn(copyWeb) }
 
 dependencies {
+    // ComponentActivity + EdgeToEdge (Android 15 edge to edge), Activity Result API, OnBackPressedDispatcher
+    implementation("androidx.activity:activity:1.10.1")
+    implementation("androidx.core:core:1.16.0")
+    // Play services pull in androidx.fragment 1.1.0 (and activity 1.0.0), which Play Console reports as outdated
+    implementation("androidx.fragment:fragment:1.8.6")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.android.gms:play-services-ads:24.4.0")
     implementation("com.google.android.gms:play-services-auth:21.3.0")

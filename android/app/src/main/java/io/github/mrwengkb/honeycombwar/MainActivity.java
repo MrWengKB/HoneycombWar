@@ -1,22 +1,19 @@
 package io.github.mrwengkb.honeycombwar;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.text.Html;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.view.View;
-import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -26,6 +23,16 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
@@ -58,7 +65,7 @@ import java.util.regex.Pattern;
  *
  * The page talks to the app through window.HWApp (see Bridge).
  */
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
 
     private static final String LOCAL_HOST = WebViewAssetLoader.DEFAULT_DOMAIN; // appassets.androidplatform.net
     private static final String START_URL = "https://" + LOCAL_HOST + "/assets/www/index.html";
@@ -79,11 +86,13 @@ public class MainActivity extends Activity {
     private static final String BACK_JS = "(function(){return !!(window.hwBack && window.hwBack());})()";
 
     private WebView webView;
-    private static final int REQ_SIGN_IN = 41;
     private static final String DRIVE_FILE = "https://www.googleapis.com/auth/drive.file";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Android 15+ always draws edge to edge; do the same on older versions, with dark bar icons on the light page
+        EdgeToEdge.enable(this, SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT));
         super.onCreate(savedInstanceState);
 
         final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
@@ -124,21 +133,29 @@ public class MainActivity extends Activity {
 
         webView.loadUrl(START_URL);
 
+        // Back: the page closes a dialog or goes back to the menu first
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                webView.evaluateJavascript(BACK_JS, value -> {
+                    if ("true".equals(value)) return;
+                    if (webView.canGoBack()) webView.goBack();
+                    else finish();
+                });
+            }
+        });
+
         // The Play Store version is updated by Play, not by this check
         if (savedInstanceState == null && !BuildConfig.PLAY_STORE) checkForUpdate(false);
     }
 
-    /** Android 15+ draws apps edge to edge: pad the game so it stays clear of the status and navigation bars. */
-    private void keepClearOfSystemBars(View root) {
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            } else {
-                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            }
-            return insets;
+    /** Edge to edge: pad the game so it stays clear of the status and navigation bars, cutouts and the keyboard. */
+    static void keepClearOfSystemBars(View root) {
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
         });
     }
 
@@ -196,11 +213,7 @@ public class MainActivity extends Activity {
         Identity.getAuthorizationClient(this).authorize(request)
                 .addOnSuccessListener(result -> {
                     if (result.hasResolution() && result.getPendingIntent() != null) {
-                        try {
-                            startIntentSenderForResult(result.getPendingIntent().getIntentSender(), REQ_SIGN_IN, null, 0, 0, 0);
-                        } catch (IntentSender.SendIntentException e) {
-                            signInFailed("popup", e);
-                        }
+                        signInLauncher.launch(new IntentSenderRequest.Builder(result.getPendingIntent().getIntentSender()).build());
                     } else {
                         signedIn(result);
                     }
@@ -208,11 +221,12 @@ public class MainActivity extends Activity {
                 .addOnFailureListener(e -> signInFailed("popup", e));
     }
 
-    @Override
-    @SuppressWarnings("deprecation")
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_SIGN_IN) return;
+    /** The account picker / consent screen from authorize() */
+    private final ActivityResultLauncher<IntentSenderRequest> signInLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartIntentSenderForResult(),
+            r -> onSignInResult(r.getResultCode(), r.getData()));
+
+    private void onSignInResult(int resultCode, Intent data) {
         if (data == null) { signInFailed(resultCode == RESULT_CANCELED ? "denied" : "popup", "result " + resultCode); return; }
         try {
             signedIn(Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));
@@ -430,16 +444,6 @@ public class MainActivity extends Activity {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (ActivityNotFoundException ignored) {
         }
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {
-        webView.evaluateJavascript(BACK_JS, value -> {
-            if ("true".equals(value)) return;
-            if (webView.canGoBack()) webView.goBack();
-            else finish();
-        });
     }
 
     @Override
