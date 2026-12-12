@@ -1,3 +1,8 @@
+# v1.9.18
+- Android app: smaller and faster, as the code is now optimized and shrunk for release
+- Android app: fits Android 15 and later properly, drawing behind the status and navigation bars while keeping the game clear of them
+- Android app: updated Android libraries; Google sign-in and the Back button use the newer Android APIs
+
 # v1.9.17
 - New "Suggest a feature" link at the bottom of the menu, for sending ideas for the game
 
