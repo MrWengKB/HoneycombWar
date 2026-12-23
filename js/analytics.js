@@ -6,7 +6,7 @@
 (function () {
   var host = location.hostname;
   if (location.protocol === 'file:' || host === 'localhost' || host === '127.0.0.1') return;
-  var id = 'G-LVJJ4GY9FC';
+  window['ga-disable-' + (location.hostname.endsWith('mrwengkb.com') ? 'G-LVJJ4GY9FC' : 'G-LTPG53P95H')] = true;var id = 'G-LVJJ4GY9FC';
   var s = document.createElement('script');
   s.async = true;
   s.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
