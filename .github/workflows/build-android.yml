@@ -1,4 +1,4 @@
-name: Build Android APK and AAB
+name: Build Android APK
 
 # Same as HanziQuery: add a new "# vX.Y.Z" section at the top of version-history.md and push to main.
 # This builds the APK (with the current web game inside) and publishes it as the "apk-latest" release.
@@ -31,17 +31,17 @@ jobs:
       - name: Run the rules tests
         run: node tests/game.test.js
 
-      - name: Build APK (GitHub) and AAB (Google Play)
+      - name: Build APK (GitHub)
         working-directory: android
         run: |
           chmod +x gradlew
-          # Both are release builds, shrunk and obfuscated by R8 (see app/proguard-rules.pro)
-          ./gradlew assembleDirectRelease bundlePlayRelease --no-daemon --stacktrace
+          # Release build, shrunk and obfuscated by R8 (see app/proguard-rules.pro)
+          ./gradlew assembleDirectRelease --no-daemon --stacktrace
 
-      - name: Check AndroidX versions that Play Console flags
+      - name: Check AndroidX versions
         working-directory: android
         run: |
-          ./gradlew :app:dependencies --configuration playReleaseRuntimeClasspath --no-daemon -q > deps.txt
+          ./gradlew :app:dependencies --configuration directReleaseRuntimeClasspath --no-daemon -q > deps.txt
           # Resolved version of each: "g:a:1.1.0 -> 1.8.6" means 1.8.6
           for lib in fragment:fragment:1.2.1 activity:activity:1.8.0; do
             name=${lib%:*}; min=${lib##*:}
@@ -50,23 +50,17 @@ jobs:
             if [ -n "$got" ] && [ "$(printf '%s\n%s\n' "$min" "$got" | sort -V | head -1)" != "$min" ]; then exit 1; fi
           done
 
-      - name: Rename APK and AAB
+      - name: Rename APK
         run: |
           cp android/app/build/outputs/apk/direct/release/app-direct-release.apk HoneycombWar.apk
-          cp android/app/build/outputs/bundle/playRelease/app-play-release.aab HoneycombWar.aab
-          # R8 mapping files, to deobfuscate crash stack traces (the AAB also carries its own for Play Console)
+          # R8 mapping file, to deobfuscate crash stack traces
           mkdir -p mapping
           cp android/app/build/outputs/mapping/directRelease/mapping.txt mapping/direct-mapping.txt
-          cp android/app/build/outputs/mapping/playRelease/mapping.txt mapping/play-mapping.txt
 
       - name: Check that R8 kept the window.HWApp bridge methods
         run: |
           AA=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | head -1)/apkanalyzer
-          for f in HoneycombWar.apk HoneycombWar.aab; do
-            if [ "$f" = HoneycombWar.aab ]; then
-              rm -rf aab && mkdir aab && unzip -oq HoneycombWar.aab 'base/dex/*' -d aab
-              rm -f aab-dex.zip && zip -qj aab-dex.zip aab/base/dex/*.dex && f=aab-dex.zip
-            fi
+          for f in HoneycombWar.apk; do
             "$AA" dex packages --defined-only "$f" | grep "^M " > methods.txt
             # The bridge class may be renamed; it is the class that has canSignIn()
             cls=$(grep -E " boolean canSignIn\(\)$" methods.txt | awk '{print $(NF-2)}' | head -1)
@@ -82,10 +76,8 @@ jobs:
       - name: Save as build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HoneycombWar-apk-aab
-          path: |
-            HoneycombWar.apk
-            HoneycombWar.aab
+          name: HoneycombWar-apk
+          path: HoneycombWar.apk
 
       - name: Save R8 mapping files
         uses: actions/upload-artifact@v4
@@ -105,13 +97,11 @@ jobs:
           {
             echo "Build ${{ github.run_number }}. Download HoneycombWar.apk and open it to install. The game plays offline."
             echo
-            echo "HoneycombWar.aab is for uploading to Google Play."
-            echo
             cat latest-notes.md
           } > release-notes.md
 
           gh release delete apk-latest --cleanup-tag -y || true
-          gh release create apk-latest HoneycombWar.apk HoneycombWar.aab \
+          gh release create apk-latest HoneycombWar.apk \
             --title "Honeycomb War ${VERSION:-(latest)}" \
             --notes-file release-notes.md \
             --latest
