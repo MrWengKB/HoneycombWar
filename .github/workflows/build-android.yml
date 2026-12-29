@@ -52,7 +52,7 @@ jobs:
 
       - name: Rename APK
         run: |
-          cp android/app/build/outputs/apk/direct/release/app-direct-release.apk HoneycombWar.apk
+          cp android/app/build/outputs/apk/direct/release/app-direct-release.apk HoneycombWar_latest.apk
           # R8 mapping file, to deobfuscate crash stack traces
           mkdir -p mapping
           cp android/app/build/outputs/mapping/directRelease/mapping.txt mapping/direct-mapping.txt
@@ -60,7 +60,7 @@ jobs:
       - name: Check that R8 kept the window.HWApp bridge methods
         run: |
           AA=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | head -1)/apkanalyzer
-          for f in HoneycombWar.apk; do
+          for f in HoneycombWar_latest.apk; do
             "$AA" dex packages --defined-only "$f" | grep "^M " > methods.txt
             # The bridge class may be renamed; it is the class that has canSignIn()
             cls=$(grep -E " boolean canSignIn\(\)$" methods.txt | awk '{print $(NF-2)}' | head -1)
@@ -77,7 +77,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: HoneycombWar-apk
-          path: HoneycombWar.apk
+          path: HoneycombWar_latest.apk
 
       - name: Save R8 mapping files
         uses: actions/upload-artifact@v4
@@ -95,13 +95,13 @@ jobs:
           awk '/^[[:space:]]*#/{n++} n==1' version-history.md > latest-notes.md
           VERSION=$(grep -oE '[vV][0-9]+(\.[0-9]+)*' latest-notes.md | head -1)
           {
-            echo "Build ${{ github.run_number }}. Download HoneycombWar.apk and open it to install. The game plays offline."
+            echo "Build ${{ github.run_number }}. Download HoneycombWar_latest.apk and open it to install. The game plays offline."
             echo
             cat latest-notes.md
           } > release-notes.md
 
           gh release delete apk-latest --cleanup-tag -y || true
-          gh release create apk-latest HoneycombWar.apk \
+          gh release create apk-latest HoneycombWar_latest.apk \
             --title "Honeycomb War ${VERSION:-(latest)}" \
             --notes-file release-notes.md \
             --latest
